@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Premium Sortable Kanban Board</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Modern scrollbar hiding utility for ultra-clean UI columns */
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    </style>
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen flex flex-col">
+
+    <header class="bg-gray-800 border-b border-gray-700 p-4 shadow-md shrink-0">
+        <div class="max-w-7xl mx-auto flex justify-between items-center">
+            <h1 class="text-xl font-bold tracking-wider text-indigo-400">⚡KANBAN</h1>
+            <span class="text-sm bg-gray-700 px-3 py-1 rounded-full text-gray-300 border border-gray-600">Enterprise Edition</span>
+        </div>
+    </header>
+
+    <section class="max-w-7xl mx-auto w-full px-6 md:px-10 mt-6 shrink-0">
+        <div class="bg-gray-800 border border-gray-700 rounded-xl p-5 shadow-lg">
+            <h2 class="text-md font-semibold text-indigo-400 mb-3 flex items-center gap-2">🆕 Create New Task</h2>
+            <form method="POST" class="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+                {% csrf_token %} 
+                <input type="hidden" name="action" value="create">
+                
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1">Task Title</label>
+                    <input type="text" name="title" required placeholder="Fix login bug..." 
+                           class="w-full bg-gray-900 border border-gray-700 rounded-lg px-4 py-2 text-white text-sm focus:outline-none focus:border-indigo-500">
+                </div>
+                
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1">Description</label>
+                    <input type="text" name="description" placeholder="User cannot log in..." 
+                           class="w-full bg-gray-900 border border-gray-700 rounded-lg px-4 py-2 text-white text-sm focus:outline-none focus:border-indigo-500">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1">Initial Status</label>
+                    <select name="status" class="w-full bg-gray-900 border border-gray-700 rounded-lg px-4 py-2 text-white text-sm focus:outline-none focus:border-indigo-500">
+                        <option value="todo" selected>To Do</option>
+                        <option value="inprogress">In Progress</option>
+                        <option value="done">Done</option>
+                    </select>
+                </div>
+                
+                <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-medium py-2 px-4 rounded-lg transition-colors duration-200 text-sm shadow-md">
+                    Add to Board
+                </button>
+            </form>
+        </div>
+    </section>
+
+    <form id="sort-form" method="POST" style="display: none;">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="update_sort">
+        <input type="hidden" name="new_status" id="target-status">
+        <input type="hidden" name="ordered_ids" id="ordered-ids-input">
+    </form>
+
+    <main class="max-w-7xl mx-auto w-full p-6 md:p-10 flex-1 grid grid-cols-1 md:grid-cols-3 gap-6 shrink-0">
+        
+        <div class="bg-gray-800/40 border border-gray-700/70 rounded-xl p-4 shadow-lg flex flex-col h-[58vh] kanban-column" data-status="todo">
+            <div class="flex items-center justify-between mb-3 border-b border-gray-700 pb-2 shrink-0">
+                <h2 class="font-semibold text-md text-amber-400 flex items-center gap-2">⚪ To Do</h2>
+                <span class="bg-amber-400/10 text-amber-400 text-xs font-bold px-2 py-0.5 rounded-full border border-current/10">{{ todo|length }}</span>
+            </div>
+            
+            <div class="space-y-3 flex-1 overflow-y-auto no-scrollbar pb-4 card-container" id="todo-container">
+                {% for task in todo %}
+                    <div class="bg-gray-800 border border-gray-700/80 p-4 rounded-lg shadow-sm cursor-grab active:cursor-grabbing hover:border-amber-400/40 transition-all duration-150 task-card group" 
+                         draggable="true" data-task-id="{{ task.id }}" id="card-{{ task.id }}">
+                        
+                        <div id="read-mode-{{ task.id }}" class="flex justify-between items-start gap-3">
+                            <div>
+                                <h3 class="font-medium text-white text-sm mb-0.5">{{ task.title }}</h3>
+                                <p class="text-gray-400 text-xs leading-relaxed">{{ task.description }}</p>
+                            </div>
+                            <div class="flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity duration-150 shrink-0">
+                                <button onclick="toggleEdit('{{ task.id }}', true)" class="text-gray-400 hover:text-blue-400 p-1 bg-gray-900/50 rounded border border-gray-700 hover:border-blue-500/30 transition-colors" title="Edit Task">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>
+                                </button>
+                                <form method="POST" onsubmit="return confirm('Archive \u0022{{ task.title }}\u0022 to the recovery bin?');" class="inline">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="delete">
+                                    <input type="hidden" name="task_id" value="{{ task.id }}">
+                                    <button type="submit" class="text-gray-400 hover:text-red-400 p-1 bg-gray-900/50 rounded border border-gray-700 hover:border-red-500/30 transition-colors" title="Delete Task">
+                                        <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+
+                        <div id="edit-mode-{{ task.id }}" class="hidden">
+                            <form method="POST" class="space-y-2">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="edit">
+                                <input type="hidden" name="task_id" value="{{ task.id }}">
+                                <input type="text" name="title" value="{{ task.title }}" required class="w-full bg-gray-900 border border-gray-600 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-blue-500">
+                                <textarea name="description" rows="2" class="w-full bg-gray-900 border border-gray-600 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-blue-500">{{ task.description }}</textarea>
+                                <div class="flex justify-end gap-1.5">
+                                    <button type="button" onclick="toggleEdit('{{ task.id }}', false)" class="text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded transition-colors">Cancel</button>
+                                    <button type="submit" class="text-[10px] bg-blue-600 hover:bg-blue-500 text-white px-2 py-1 rounded transition-colors font-medium">Save</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                {% empty %}
+                    <p class="text-gray-600 text-xs text-center py-8 italic border border-dashed border-gray-800 rounded-lg no-tasks-msg pointer-events-none">Empty Column</p>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div class="bg-gray-800/40 border border-gray-700/70 rounded-xl p-4 shadow-lg flex flex-col h-[58vh] kanban-column" data-status="inprogress">
+            <div class="flex items-center justify-between mb-3 border-b border-gray-700 pb-2 shrink-0">
+                <h2 class="font-semibold text-md text-blue-400 flex items-center gap-2">🔵 In Progress</h2>
+                <span class="bg-blue-400/10 text-blue-400 text-xs font-bold px-2 py-0.5 rounded-full border border-current/10">{{ inprogress|length }}</span>
+            </div>
+            
+            <div class="space-y-3 flex-1 overflow-y-auto no-scrollbar pb-4 card-container" id="inprogress-container">
+                {% for task in inprogress %}
+                    <div class="bg-gray-800 border border-gray-700/80 p-4 rounded-lg shadow-sm cursor-grab active:cursor-grabbing hover:border-blue-400/40 transition-all duration-150 task-card group" 
+                         draggable="true" data-task-id="{{ task.id }}" id="card-{{ task.id }}">
+                        
+                        <div id="read-mode-{{ task.id }}" class="flex justify-between items-start gap-3">
+                            <div>
+                                <h3 class="font-medium text-white text-sm mb-0.5">{{ task.title }}</h3>
+                                <p class="text-gray-400 text-xs leading-relaxed">{{ task.description }}</p>
+                            </div>
+                            <div class="flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity duration-150 shrink-0">
+                                <button onclick="toggleEdit('{{ task.id }}', true)" class="text-gray-400 hover:text-blue-400 p-1 bg-gray-900/50 rounded border border-gray-700 hover:border-blue-500/30 transition-colors" title="Edit Task">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>
+                                </button>
+                                <form method="POST" onsubmit="return confirm('Archive \u0022{{ task.title }}\u0022 to the recovery bin?');" class="inline">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="delete">
+                                    <input type="hidden" name="task_id" value="{{ task.id }}">
+                                    <button type="submit" class="text-gray-400 hover:text-red-400 p-1 bg-gray-900/50 rounded border border-gray-700 hover:border-red-500/30 transition-colors" title="Delete Task">
+                                        <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+
+                        <div id="edit-mode-{{ task.id }}" class="hidden">
+                            <form method="POST" class="space-y-2">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="edit">
+                                <input type="hidden" name="task_id" value="{{ task.id }}">
+                                <input type="text" name="title" value="{{ task.title }}" required class="w-full bg-gray-900 border border-gray-600 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-blue-500">
+                                <textarea name="description" rows="2" class="w-full bg-gray-900 border border-gray-600 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-blue-500">{{ task.description }}</textarea>
+                                <div class="flex justify-end gap-1.5">
+                                    <button type="button" onclick="toggleEdit('{{ task.id }}', false)" class="text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded transition-colors">Cancel</button>
+                                    <button type="submit" class="text-[10px] bg-blue-600 hover:bg-blue-500 text-white px-2 py-1 rounded transition-colors font-medium">Save</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                {% empty %}
+                    <p class="text-gray-600 text-xs text-center py-8 italic border border-dashed border-gray-800 rounded-lg no-tasks-msg pointer-events-none">Empty Column</p>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div class="bg-gray-800/40 border border-gray-700/70 rounded-xl p-4 shadow-lg flex flex-col h-[58vh] kanban-column" data-status="done">
+            <div class="flex items-center justify-between mb-3 border-b border-gray-700 pb-2 shrink-0">
+                <h2 class="font-semibold text-md text-emerald-400 flex items-center gap-2">🟢 Done</h2>
+                <span class="bg-emerald-400/10 text-emerald-400 text-xs font-bold px-2 py-0.5 rounded-full border border-current/10">{{ done|length }}</span>
+            </div>
+            
+            <div class="space-y-3 flex-1 overflow-y-auto no-scrollbar pb-4 card-container" id="done-container">
+                {% for task in done %}
+                    <div class="bg-gray-800 border border-gray-700/80 p-4 rounded-lg shadow-sm cursor-grab active:cursor-grabbing hover:border-emerald-400/40 transition-all duration-150 task-card group" 
+                         draggable="true" data-task-id="{{ task.id }}" id="card-{{ task.id }}">
+                        
+                        <div id="read-mode-{{ task.id }}" class="flex justify-between items-start gap-3">
+                            <div class="line-through decoration-gray-600 text-gray-500">
+                                <h3 class="font-medium text-gray-300 text-sm mb-0.5">{{ task.title }}</h3>
+                                <p class="text-gray-500 text-xs leading-relaxed">{{ task.description }}</p>
+                            </div>
+                            <div class="flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity duration-150 shrink-0">
+                                <button onclick="toggleEdit('{{ task.id }}', true)" class="text-gray-400 hover:text-blue-400 p-1 bg-gray-900/50 rounded border border-gray-700 hover:border-blue-500/30 transition-colors" title="Edit Task">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>
+                                </button>
+                                <form method="POST" onsubmit="return confirm('Archive \u0022{{ task.title }}\u0022 to the recovery bin?');" class="inline">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="delete">
+                                    <input type="hidden" name="task_id" value="{{ task.id }}">
+                                    <button type="submit" class="text-gray-400 hover:text-red-400 p-1 bg-gray-900/50 rounded border border-gray-700 hover:border-red-500/30 transition-colors" title="Delete Task">
+                                        <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+
+                        <div id="edit-mode-{{ task.id }}" class="hidden">
+                            <form method="POST" class="space-y-2">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="edit">
+                                <input type="hidden" name="task_id" value="{{ task.id }}">
+                                <input type="text" name="title" value="{{ task.title }}" required class="w-full bg-gray-900 border border-gray-600 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-blue-500">
+                                <textarea name="description" rows="2" class="w-full bg-gray-900 border border-gray-600 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-blue-500">{{ task.description }}</textarea>
+                                <div class="flex justify-end gap-1.5">
+                                    <button type="button" onclick="toggleEdit('{{ task.id }}', false)" class="text-[10px] bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded transition-colors">Cancel</button>
+                                    <button type="submit" class="text-[10px] bg-blue-600 hover:bg-blue-500 text-white px-2 py-1 rounded transition-colors font-medium">Save</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                {% empty %}
+                    <p class="text-gray-600 text-xs text-center py-8 italic border border-dashed border-gray-800 rounded-lg no-tasks-msg pointer-events-none">Empty Column</p>
+                {% endfor %}
+            </div>
+        </div>
+
+    </main>
+
+    <section class="max-w-7xl mx-auto w-full px-6 md:px-10 mb-12 shrink-0">
+        <div class="bg-gray-800/20 border border-dashed border-gray-700/80 rounded-xl p-5">
+            <div class="flex items-center gap-3 mb-3">
+                <h2 class="text-sm font-semibold text-gray-400 flex items-center gap-2">📦 Recovery Archive (Trash)</h2>
+                <span class="bg-gray-800 border border-gray-700 text-gray-400 text-xs font-bold px-2 py-0.5 rounded-full">{{ trash|length }}</span>
+            </div>
+            
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {% for task in trash %}
+                    <div class="bg-gray-800/40 border border-gray-800/80 p-3 rounded-lg flex justify-between items-center gap-4">
+                        <div class="truncate">
+                            <h4 class="font-medium text-gray-400 text-xs truncate">{{ task.title }}</h4>
+                            <p class="text-[10px] text-gray-500">Deleted: {{ task.deleted_at|date:"M d, H:i" }}</p>
+                        </div>
+                        <form method="POST" class="shrink-0">
+                            {% csrf_token %}
+                            <input type="hidden" name="action" value="restore">
+                            <input type="hidden" name="task_id" value="{{ task.id }}">
+                            <button type="submit" class="text-[10px] bg-indigo-600/10 hover:bg-indigo-600 text-indigo-400 hover:text-white px-2.5 py-1 rounded border border-indigo-500/10 transition-colors">
+                                ↺ Recover
+                            </button>
+                        </form>
+                    </div>
+                {% empty %}
+                    <p class="text-gray-600 text-xs italic col-span-full">Archive workspace empty.</p>
+                {% endfor %}
+            </div>
+        </div>
+    </section>
+
+    <script>
+        function toggleEdit(taskId, isEditing) {
+            const readNode = document.getElementById(`read-mode-${taskId}`);
+            const editNode = document.getElementById(`edit-mode-${taskId}`);
+            const cardNode = document.getElementById(`card-${taskId}`);
+            
+            if (isEditing) {
+                readNode.classList.add('hidden');
+                editNode.classList.remove('hidden');
+                cardNode.setAttribute('draggable', 'false');
+            } else {
+                readNode.classList.remove('hidden');
+                editNode.classList.add('hidden');
+                cardNode.setAttribute('draggable', 'true');
+            }
+        }
+
+        const cards = document.querySelectorAll('.task-card');
+        const columns = document.querySelectorAll('.kanban-column');
+        let draggedCard = null;
+
+        cards.forEach(card => {
+            card.addEventListener('dragstart', () => {
+                draggedCard = card;
+                setTimeout(() => card.classList.add('hidden'), 0);
+            });
+
+            card.addEventListener('dragend', () => {
+                card.classList.remove('hidden');
+                draggedCard = null;
+            });
+        });
+
+        columns.forEach(column => {
+            const container = column.querySelector('.card-container');
+
+            column.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                const afterElement = getDragAfterElement(container, e.clientY);
+                if (afterElement == null) {
+                    container.appendChild(draggedCard);
+                } else {
+                    container.insertBefore(draggedCard, afterElement);
+                }
+            });
+
+            column.addEventListener('drop', () => {
+                if (draggedCard) {
+                    const targetStatus = column.getAttribute('data-status');
+                    const dynamicCards = container.querySelectorAll('.task-card');
+                    const ids = Array.from(dynamicCards).map(c => c.getAttribute('data-task-id'));
+                    
+                    document.getElementById('target-status').value = targetStatus;
+                    document.getElementById('ordered-ids-input').value = ids.join(',');
+                    document.getElementById('sort-form').submit();
+                }
+            });
+        });
+
+        function getDragAfterElement(container, y) {
+            const draggableElements = [...container.querySelectorAll('.task-card:not(.hidden)')];
+            return draggableElements.reduce((closest, child) => {
+                const box = child.getBoundingClientRect();
+                const offset = y - box.top - box.height / 2;
+                if (offset < 0 && offset > closest.offset) {
+                    return { offset: offset, element: child };
+                } else {
+                    return closest;
+                }
+            }, { offset: Number.NEGATIVE_INFINITY }).element;
+        }
+    </script>
+</body>
+</html>
